@@ -1,5 +1,9 @@
 import torch
 
+from compress.stats import damp_gram
+
+DAMPING = 0.01
+
 
 def neuron_prices(W2, gram_inv):
     return W2.square().sum(dim=0) / gram_inv.diagonal()[:-1]
@@ -34,3 +38,60 @@ def prune_neurons(W1, b1, W2, b2, gram_mu, steps):
         remaining = remaining[keep]
         gram_inv = update_inverse(gram_inv, j)
     return W1[remaining], b1[remaining], W2, b2, remaining, total, gram_inv
+
+
+def verify_merge(W2, b2, gram, M, mu, J, weights, total, inverse):
+    direct = torch.linalg.inv(M[J][:, J])
+    repeat = torch.linalg.inv(M[J][:, J])
+    identical = torch.equal(direct.view(torch.int64), repeat.view(torch.int64))
+    C = torch.cat((W2, b2[:, None]), dim=1)
+    merged = torch.cat((weights[2], weights[3][:, None]), dim=1)
+    delta = torch.zeros_like(C)
+    delta[:, J] = merged
+    delta -= C
+    cost = torch.trace(delta @ gram @ delta.T) + mu * delta.square().sum()
+    errors = {
+        "relative_inverse": ((inverse - direct).abs().max() / direct.abs().max()).item(),
+        "weights": (merged - C @ M[:, J] @ direct).abs().max().item(),
+        "cost": (total - cost).abs().item(),
+    }
+    weight_scale = merged.abs().max().item() or 1.0
+    assert errors["relative_inverse"] <= 1e-9, errors
+    assert errors["weights"] <= 1e-9 * weight_scale, errors
+    assert errors["cost"] <= 1e-9 * max(1.0, abs(cost.item())), errors
+    return dict(errors, mu=mu.item(), scale=direct.abs().max().item(), identical=identical,
+                weight_scale=weight_scale, cost_reference=cost.item())
+
+
+def merge_mlp(params, gram, k, verify=False):
+    W1, b1, W2, b2 = (p.double() for p in params)
+    assert isinstance(k, int) and 0 <= k <= len(b1)
+    M, mu = damp_gram(gram, DAMPING)
+    dead = torch.where(gram.diagonal()[:-1] == 0)[0]
+    removed = dead[:k]
+    mask = torch.ones_like(gram.diagonal(), dtype=torch.bool)
+    mask[removed] = False
+    active = torch.where(mask[:-1])[0]
+    A, a, B, b, keep, total, inverse = prune_neurons(
+        W1[active], b1[active], W2[:, active], b2, M[mask][:, mask], k - len(removed)
+    )
+    weights = (A, a, B, b)
+    info = {"dead": len(dead)}
+    if verify:
+        J = torch.cat((active[keep], active.new_tensor([len(b1)])))
+        total = total + mu * W2[:, removed].square().sum()
+        info.update(verify_merge(W2, b2, gram, M, mu, J, weights, total, inverse))
+    return weights, info
+
+
+def drop_mlp(params, gram, k, verify=False):
+    W1, b1, W2, b2 = (p.double() for p in params)
+    assert isinstance(k, int) and 0 <= k <= len(b1)
+    diag = gram.diagonal()[:-1]
+    dead = torch.where(diag == 0)[0]
+    live = torch.where(diag != 0)[0]
+    scores = W2.square().sum(dim=0) * diag
+    order = torch.cat((dead, live[scores[live].argsort(stable=True)]))
+    keep = torch.ones_like(diag, dtype=torch.bool)
+    keep[order[:k]] = False
+    return (W1[keep], b1[keep], W2[:, keep], b2), {"dead": len(dead)}
