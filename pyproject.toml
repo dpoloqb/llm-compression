@@ -1,0 +1,41 @@
+[project]
+name = "llm-compression"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+# Главные библиотеки: версии те же, на которых получены числа Э0.
+dependencies = [
+    "torch==2.15.0",
+    "transformers==5.22.1",
+    "datasets==5.2.0",
+    "numpy==2.4.4",
+]
+
+# Нужно только для работы, не для расчётов: ядро ноутбуков.
+[dependency-groups]
+dev = [
+    "ipykernel==7.3.0",
+]
+
+[tool.uv]
+# Проект — скрипты и ноутбуки, а не устанавливаемая библиотека.
+package = false
+# Версии считаются только для Linux и Windows.
+environments = [
+    "sys_platform == 'linux'",
+    "sys_platform == 'win32'",
+]
+# Косвенные зависимости: те же версии, что сегодня.
+constraint-dependencies = [
+    "huggingface-hub==2.5.0",
+    "tokenizers==0.23.3",
+    "safetensors==0.8.0",
+]
+
+# torch берётся со сборкой CUDA 13.2, всё остальное — с PyPI.
+[tool.uv.sources]
+torch = { index = "pytorch-cu132" }
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
