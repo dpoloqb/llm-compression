@@ -1,3 +1,5 @@
+from contextlib import ExitStack
+
 import torch
 
 
@@ -46,3 +48,53 @@ def collect_gram(model, index, windows):
     torch.testing.assert_close(gram, gram.T, atol=1e-9, rtol=0)
     torch.testing.assert_close(gram[:-1, -1], mean / len(windows), atol=1e-9, rtol=0)
     return gram
+
+
+PROJECTIONS = ('self_attn.q_proj', 'self_attn.k_proj', 'self_attn.v_proj',
+               'self_attn.out_proj', 'fc1', 'fc2')
+
+
+@torch.no_grad()
+def collect_moments(model, index, windows):
+    assert not model.training and model.config.do_layer_norm_before
+    assert model.config.activation_function == 'relu' and windows.ndim == 2 and windows.numel()
+    decoder = model.model.decoder
+    layer = decoder.layers[index]
+    moments, counts = {}, {}
+    q, k, v, *rest = PROJECTIONS
+
+    def hook(name):
+        def collect(module, args):
+            x = args[0].flatten(0, -2).T
+            assert x.shape == (module.in_features, windows.shape[1]) and x.dtype == torch.float32
+            value = second_moment(x)
+            if name in moments:
+                moments[name].add_(value)
+            else:
+                moments[name] = value
+            counts[name] += 1
+        return collect
+
+    with ExitStack() as stack:
+        for name in (q, *rest):
+            counts[name] = 0
+            stack.enter_context(layer.get_submodule(name).register_forward_pre_hook(hook(name)))
+        for window in windows:
+            decoder(input_ids=window.to(model.device)[None], use_cache=False)
+    assert set(counts.values()) == {len(windows)}
+    for C in moments.values():
+        C.div_(len(windows))
+        assert torch.isfinite(C).all()
+        torch.testing.assert_close(C, C.T, atol=1e-9, rtol=1e-9)
+    moments[k] = moments[v] = moments[q]
+    return moments
+
+
+def input_probe(layer, moments):
+    offsets = {}
+    for key in ('self_attn_layer_norm', 'final_layer_norm'):
+        norm = layer.get_submodule(key)
+        offsets[key] = (norm.bias.double()/norm.weight.double()).sum().item() if norm.weight.all() else None
+    spectra = {key: torch.linalg.eigvalsh(C).tolist() for key, C in moments.items()
+               if key not in PROJECTIONS[1:3]}
+    return dict(c0=offsets, spectra=spectra)

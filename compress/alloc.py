@@ -1,7 +1,9 @@
-"""Подбор одинакового числа удалений на блок по X_stop."""
+"""Подбор одинаковой доли по X_stop для двух веток."""
+
+from fractions import Fraction
 
 
-def bisect_curve(width, limits, measure):
+def bisect_curve(width, limits, measure, metric="merge32"):
     points = {0: measure(0)}
     for limit in limits.values():
         lo, hi = 0, width + 1
@@ -9,7 +11,7 @@ def bisect_curve(width, limits, measure):
             k = (lo + hi) // 2
             if k not in points:
                 points[k] = measure(k)
-            if points[k]["merge32"]["L"] <= limit:
+            if points[k][metric]["L"] <= limit:
                 lo = k
             else:
                 hi = k
@@ -31,3 +33,19 @@ def summarize(points, limits):
                  if points[i]["merge32"]["L"] > points[j]["merge32"]["L"]]
     return dict(kind="summary", scope="merge32_bisection_points_only", best_measured=best, curve=curve,
                 worse_than_drop=worse, decreases=decreases)
+
+
+def rank_grid(d, ff):
+    ranks = [d, min(d, ff)]
+    grid = [(Fraction(0), *ranks)]
+    events = {}
+    for i, n in enumerate((d, ff)):
+        for r in range(ranks[i], 1, -1):
+            boundary = Fraction((d-r)*(n-r), d*n)
+            events.setdefault(boundary, []).append(i)
+    edges = sorted(events) + [Fraction(1)]
+    for left, right in zip(edges, edges[1:]):
+        for i in events[left]:
+            ranks[i] -= 1
+        grid.append(((left + right) / 2, *ranks))
+    return grid
