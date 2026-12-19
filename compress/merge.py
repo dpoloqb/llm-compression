@@ -1,5 +1,3 @@
-"""Удаление нейронов со слиянием. Один столбец H — один пример."""
-
 import torch
 
 DAMPING = 0.01
@@ -20,7 +18,6 @@ def damp_gram(gram, damping):
 
 
 def neuron_prices(W2, gram_inv):
-    # Последняя координата — константа для смещения, не нейрон.
     return W2.square().sum(dim=0) / gram_inv.diagonal()[:-1]
 
 
@@ -43,8 +40,7 @@ def update_inverse(gram_inv, j):
 
 @torch.no_grad()
 def prune_neurons(W1, b1, W2, b2, gram, steps, damping=DAMPING):
-    """Удалить steps нейронов из W2 @ ReLU(W1 @ x + b1) + b2."""
-    if not 0 <= steps <= len(b1):
+    if not 0 <= steps <= len(b1): # то же число удаляемых нейронов k
         raise ValueError("Число удалений должно быть от 0 до ширины слоя")
     if steps == 0:
         return W1, b1, W2, b2
@@ -59,5 +55,4 @@ def prune_neurons(W1, b1, W2, b2, gram, steps, damping=DAMPING):
         remaining = remaining[keep]
         gram_inv = update_inverse(gram_inv, j)
 
-    # Активации оставшихся нейронов не меняются: строки можно выбрать в конце.
     return W1[remaining], b1[remaining], W2, b2
