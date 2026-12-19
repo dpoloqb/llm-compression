@@ -1,3 +1,17 @@
 .venv/
 __pycache__/
 .ipynb_checkpoints/
+.pytest_cache/
+
+# Локальные материалы и прежние точки входа
+/notebooks/
+/tests/
+/configs/
+/reports/
+/.archive/
+/run_e0.py
+/compress/branch_b.py
+/compress/final.py
+/results/
+/docs/theory - stage1.md
+/docs/state-e[13].md
