@@ -9,12 +9,12 @@
 Из корня проекта:
 
 ```bash
-uv run python run.py k
+uv run python run.py
 ```
 
-k — число удалений в каждом блоке. Допустимые значения от 0 до 3071.
+Без аргумента удаляется половина нейронов каждого блока: $k=1536$, ширина MLP уменьшается с 3072 до 1536. Другое число удалений задаётся аргументом: `uv run python run.py k`, допустимые значения от 0 до 3071. Вся сеть переводится в `fp64`.
 
-[run.py](run.py) сохранит модель и токенизатор в `results/opt-125m-k128/`, а параметры запуска допишет в `results/merge.jsonl`.
+[run.py](run.py) сохранит модель и токенизатор в `results/opt-125m-k1536/`, а параметры запуска допишет в `results/merge.jsonl`.
 
 ## Что значит удалить нейрон
 
@@ -191,12 +191,12 @@ def update_inverse(gram_inv, j):
 
 ## 8. Создаём более узкие слои
 
-Матрицу Грама и поправки к весам считаем в `fp64`, а прямой проход модели выполняем в `fp32`. [linear32](compress/model.py#L21-L26) создаёт слой по размерам новой матрицы и копирует в него веса и смещение. В `nn.Linear` первым указывают число входов (столбцов), вторым — число выходов (строк).
+Матрицу Грама и поправки к весам считаем в `fp64`, и прямой проход модели выполняем тоже в `fp64`. [linear64](compress/model.py#L20-L25) создаёт слой по размерам новой матрицы и копирует в него веса и смещение. В `nn.Linear` первым указывают число входов (столбцов), вторым — число выходов (строк).
 
 ```python
-def linear32(weight, bias):
+def linear64(weight, bias):
     rows, cols = weight.shape
-    layer = torch.nn.Linear(cols, rows, device=weight.device, dtype=torch.float32)
+    layer = torch.nn.Linear(cols, rows, device=weight.device, dtype=torch.float64)
     layer.weight.copy_(weight)
     layer.bias.copy_(bias)
     return layer.eval()
@@ -213,8 +213,8 @@ def linear32(weight, bias):
         W1, b1, W2, b2 = prune_neurons(
             block.fc1.weight, block.fc1.bias, block.fc2.weight, block.fc2.bias, gram, k
         )
-        block.fc1 = linear32(W1, b1)
-        block.fc2 = linear32(W2, b2)
+        block.fc1 = linear64(W1, b1)
+        block.fc2 = linear64(W2, b2)
     model.config.ffn_dim -= k
     return model
 ```

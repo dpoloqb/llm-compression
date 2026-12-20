@@ -20,7 +20,7 @@ def run(k):
     tok = AutoTokenizer.from_pretrained(MODEL)
     model = AutoModelForCausalLM.from_pretrained(
         MODEL, dtype=torch.float16, attn_implementation="eager"
-    ).float().to(device).eval() # считаем в fp32
+    ).double().to(device).eval() # считаем в fp64
     compress_opt(model, load_windows(tok), k)
 
     output = Path("results") / f"opt-125m-k{k}"
@@ -35,5 +35,6 @@ def run(k):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("k", type=int, help="Сколько нейронов удалить из каждого блока")
+    parser.add_argument("k", type=int, nargs="?", default=3072 // 2,
+                        help="Сколько нейронов удалить из каждого блока (по умолчанию половина)")
     run(parser.parse_args().k)

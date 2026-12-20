@@ -17,9 +17,9 @@ def collect_gram(decoder, fc2, windows):
     return gram / len(windows)
 
 
-def linear32(weight, bias):
+def linear64(weight, bias):
     rows, cols = weight.shape
-    layer = torch.nn.Linear(cols, rows, device=weight.device, dtype=torch.float32)
+    layer = torch.nn.Linear(cols, rows, device=weight.device, dtype=torch.float64)
     layer.weight.copy_(weight)
     layer.bias.copy_(bias)
     return layer.eval()
@@ -41,7 +41,7 @@ def compress_opt(model, windows, k):
         W1, b1, W2, b2 = prune_neurons(
             block.fc1.weight, block.fc1.bias, block.fc2.weight, block.fc2.bias, gram, k
         )
-        block.fc1 = linear32(W1, b1)
-        block.fc2 = linear32(W2, b2)
+        block.fc1 = linear64(W1, b1)
+        block.fc2 = linear64(W2, b2)
     model.config.ffn_dim -= k
     return model
