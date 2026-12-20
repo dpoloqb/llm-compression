@@ -1,5 +1,7 @@
 import argparse
+import json
 import math
+from pathlib import Path
 
 import compress
 import torch
@@ -42,9 +44,16 @@ def main(path, dtype):
         path, dtype=getattr(torch, dtype), attn_implementation="eager"
     ).to(device).eval()
     L, ppl, N = perplexity(model, load_test_windows(tok))
+    record = dict(model=path, dtype=dtype, device=str(device), width=model.config.ffn_dim,
+                  S=matrix_size(model), L=L, ppl=ppl, N=N)
+    log_path = Path("results") / "ppl.jsonl"
+    log_path.parent.mkdir(exist_ok=True)
+    with log_path.open("a", encoding="utf-8") as log:
+        log.write(json.dumps(record) + "\n")
     print(f"\n{path}: {dtype}, устройство {device}")
-    print(f"ширина MLP {model.config.ffn_dim}, размер матриц в блоках S = {matrix_size(model)}")
+    print(f"ширина MLP {record['width']}, размер матриц в блоках S = {record['S']}")
     print(f"loss {L:.6f}, перплексия {ppl:.4f} на {N} токенах WikiText-2 test")
+    print(f"Записано в {log_path}")
 
 
 if __name__ == "__main__":
